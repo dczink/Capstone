@@ -1,0 +1,595 @@
+---
+title: "Capstone: The prediction of Heart Disease"
+author: "Dan Czink"
+format:
+  html:
+    toc: true
+    code-fold: false
+    embed-resources: true
+    html-math-method: katex
+execute:
+  echo: true
+  warning: false
+  message: false
+  fig-width: 8
+  fig-height: 4.4
+---
+
+# Introduction
+
+## Background
+
+Cardiovascular disease is one of the world’s most prominent causes of death and disability, affecting an estimated 437 million people as of 2023 (Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators, 2025).  Due to its prevalence, heart disease poses a significant challenge to healthcare systems, thus understanding risk factors is important for prevention and management (Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators, 2025). 
+
+There are many risk factors of heart disease, though two of the most commonly discussed are elevated blood pressure and cholesterol (Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators, 2025). High blood pressure, also referred to as hypertension, is the health condition where there is too much pressure against the artery walls (Government of Canada, 2026a). Risk tends to increase with age and is higher in females (Government of Canada, 2026a). Systolic blood pressure is measured in milliliters of mercury (mm Hg) and considered high in concentrations of over 105-115 in adults (Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators, 2025). For heart disease, this has been shown as the most important risk factor (Li et al., 2026). 
+
+Cholesterol is a fat both produced by the body and consumed in food (Government of Canada, 2026b). High density lipoprotein cholesterol is helpful, as it can remove unneeded cholesterol, while low-density lipoprotein has the potential to clog arteries and cause blockages (Government of Canada, 2026b). When talking about high cholesterol, low density lipoprotein is the concern and the risk of developing this increases with age (Government of Canada, 2026b). A low-density lipoprotein cholesterol micromolar concentration of above 0.9-1.4 per litre (mmol/L) is considered high for an adult and is one of the preventable risk factors for heart disease (Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators, 2025). 
+
+## Question
+
+This analysis aimed to assess the risk of being diagnosed with heart disease based on blood pressure and cholesterol. Since age is implicated in both of these risk factors (Government of Canada, 2026a; 2026b) and sex differences are shown in blood pressure (Government of Canada, 2026a), these demographic factors were assessed alongside blood pressure and cholesterol to determine their relationship with heart disease risk. 
+
+## Hypothesis
+
+It was hypothesized that increased blood pressure, higher cholesterol levels, older age, and females compared to males were associated with increased risk of heart disease, even when holding other variables constant.
+
+# Methods
+
+```{r, setup}
+#| echo: FALSE #Y'all don't need to see this
+
+# Protip: highlight install.packages block and ctrl+Shift+C to uncomment on windows
+
+# install.packages("glmmTB")
+# install.packages("dplyr")
+# install.packages("tidyr")
+# install.packages("ggplot2")
+# install.packages("broom.mixed")
+# install.packages("gt")
+# install.packages("DHARMa")
+# install.packages("performance")
+# install.packages("remotes")
+
+#package was too old?? for R version to load the biblical way; install directly from github
+remotes::install_github("lightbluetitan/CardioDataSets") 
+
+library(glmmTMB)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(broom.mixed)
+library(gt)
+library(DHARMa)
+library(performance)
+library(CardioDataSets)
+
+#load the dataset: heartdisease_tbl_df from CardioDataSets package
+data <- heartdisease_tbl_df
+
+```
+
+```{r, data cleaning}
+#| echo: FALSE #Y'all don't need to see this
+
+#selection of the 4 predictor variables and outcome
+data.clean <- data |>
+  select(Age, # age of the individual
+         Sex, # sex of the individual: male or female
+         BP, # resting blood pressure
+         Cholesterol, # serum cholesterol (mg/dl)
+         HeartDisease # heart disease presence yes or no (outcome)
+      ) |>
+  #remove rows with missing values
+  drop_na() |>
+  # change values of outcome variables to 0 and 1 in a new variable for reference coding
+  mutate(HeartDiseaseBin = case_when(HeartDisease=="No" ~ 0, 
+                                  HeartDisease=="Yes" ~ 1,
+                                  TRUE ~ NA)) |>
+  #convert back to a factor new variable reverts to number vector
+  mutate_at(6, as.factor) 
+
+n <- nrow(data.clean)
+
+```
+
+## Dataset
+
+The data used for this assignment was the *heartdisease_tbl_df* dataset from the *CardioDataSets* r package (Caceres Rossi, 2025). This package is licensed under GNU General Public licence Version 3, and was found through <https://CRAN.R-project.org/package=CardioDataSets>. The package was installed in *r* through the *remotes* package (Csárdi et al., 2024) from the *CardioDataSets* GitHub repository (Caceres Rossi, 2025). 
+
+The *heartdisease_tbl_df* was stated to be taken from the *cheese* package version 0.1.2, though originally sourced through the *UCI Machine Learning Repository Heart Disease Dataset* (Janosi et al., 1989). The original data was licensed through the Creative Commons Attribution 4.0 International (CC BY 4.0) license.
+
+This dataset includes a subset of 9 variables from **`r n` individuals** derived from 4 databases (Hungary, the VA Long Beach, Switzerland, and Cleveland) and related to their demographics, risk factors for heart disease, and whether they were diagnosed with heart disease (Caceres Rossi, 2025; Janosi et al., 1989). **Five of these 9 variables will be used for this analysis.**
+
+## Variables
+
+No missing data was found in this dataset. Five total variables were included in this analysis. **Predictor** variables will be as follows:
+
+**Age:** age of the individual measured in years
+
+**Sex:** sex of the individual with binary options of Male or Female
+
+**BP:**  resting blood pressure 
+
+**Cholesterol:** serum cholesterol measured in milligrams per deciliter (mg/dl)
+
+The **outcome** variable was:
+
+**Heart Disease:** heart disease presence with binary options of Yes or No. Because the analysis aims to predict the *presence* of heart disease, this variable was coded into 1 ("Yes") and 0 ("No") with 0 as the reference. 
+
+Data cleaning was conducted with packages such as *dplyr* (Wickham et al., 2026) and *tidyr* (Wickham, Vaughan, & Girlich, 2025)
+
+## Analysis
+
+**Logistic Regression** models were fit by Generalized Linear Models (GLM) with **Logit** links using the *glmmTMB* package (Brooks et al., 2017; McGillycuddy et al., 2025) due to the binary nature of our outcome variable. Five total models were fit and compared on metrics of their overall performance: 
+
+| Model | Formula | Explanation |
+|:-----------------------|:-----------------------|:-----------------------|
+| Null: Null | Heart Disease ~ 1 | Baseline/Null model |
+| Model 1: BP | Heart Disease ~ Blood Pressure | The risk of blood pressure on heart disease presence |
+| Model 2: + Cholesterol | Heart Disease ~ Blood Pressure + Cholesterol | The addition of cholesterol |
+| Model 3: + Age | Heart Disease ~ Blood Pressure + Cholesterol + Age | The addition of Age |
+| Model 4: + Sex | Heart Disease ~ Blood Pressure + Cholesterol + Age + Sex | The addition of Sex |
+
+As models are nested, where each model is contained within the subsequent model, comparisons was made with a Likelihood Ratio test (χ²) using the *anova* function. This test assesses whether the more complex model's improvement over the preceding model is greater than chance and is shown by a significant result. Overall model performance were assessed using the Akaike Information Criterion (AIC) and Bayesian Information Criterion (BIC) with the *broom.mixed* package (Bolker & Robinson, 2026). These criterion aim to see if an increase in complexity is justified by the improvement of model fit. For both criterion, lower values are preferred. The selected model showed a significant likelihood ratio test along with AIC and BIC values that are meaningfully lower than preceding tests.
+
+Assumptions of linearity and homescedasticity, colinearity of predictors, influential outliers, and events per predictor were assessed for the selected model. The *DHARMa* package (Hartig, 2026) was used to simulate residuals and create Q-Q and Residuals vs. Predicted plots to assess linearity and homoscadasticity of residuals. The seed was set at 9041 and 500 simulations were run. Colinearity was assessed using Variance Inflation Factor by the *performance* package (Lüdecke et al., 2021) where VIF > 10 was considered problematic. Moreover, influential outliers will be assessed using Cook's distance  test functions in the DHARMa package (Hartig, 2026). Finally, events per predictor will be calculated by dividing the event group with the smallest number of instances by the chosen model's number of coefficients. The assumption then will be assessed by ensuring events per predictors is above 10. 
+
+Finally, the chosen model coefficients will be converted into Odds Ratios for interpretation. All tables are made using the *gt* package (Iannone et al., 2026) and plots are made using *ggplot2* (Wickham, 2016).
+
+# Results
+
+## Descriptives
+
+```{r, descriptives}
+#| echo: FALSE #Y'all don't need to see this
+
+descriptives <- data.clean |>
+  #get descriptive statistics per continuous variable
+  summarize(across(c(Age, BP, Cholesterol), 
+                   list(mean = mean, 
+                        sd = sd, 
+                        min = min, 
+                        max = max)
+  )) |>
+  pivot_longer(     #converts columns into rows (wide to long) 
+    everything(),   #for everything in descriptives dataset
+    names_to = c("variable", ".value"),   #separates variable names from column value
+    names_sep = "_"  #specifies that they are currently separated by an underscore in the descriptives dataframe
+  )
+
+descriptives |>
+  gt() |> 
+  tab_header(
+    title = "Table 1: Descriptive Statistics for Age, Blood Pressure, and Cholesterol"
+  ) |>#creates a table with descriptives dataframe
+  fmt_number(columns = where(is.numeric), decimals = 2) #formats any numeric data with 2 decimals of rounding
+
+n_sex <- data.clean |>
+  count(Sex)
+
+data.clean |>
+  count(Sex) |>
+  gt() |> # creates a table for how many males and females in dataset
+  tab_header(
+    title = "Table 2: Counts for Males and Females"
+  ) 
+
+n_HD <- data.clean |>
+  count(HeartDisease)
+
+data.clean |>
+  count(HeartDisease) |>  #Uses original HeartDisease varibale with yes/no labels for readability
+  gt() |> #creates a table of counts for how many individuals do and do not have Heart Disease
+  tab_header(
+    title = "Table 3: Counts for Heart Disease Presence Yes or No"
+  )
+
+```
+
+As shown in Table 1, individuals were on average `{r} round(descriptives[1,2], 2)` years old (SD = `{r} round(descriptives[1,3], 2)`), had a blood pressure measurement of `{r} round(descriptives[2,2], 2)` (SD = `{r} round(descriptives[2,3], 2)`), and a cholesterol level of `{r} round(descriptives[3,2], 2)` mg/dl (SD = `{r} round(descriptives[3,3], 2)` mg/dl). As shown in Table 2, the dataset included `{r} n_sex[1,2]` females and `{r} n_sex[2,2]` males. Table 3 shows that `{r} n_HD[2,2]` individuals had heart disease, while `{r} n_HD[1,2]` did not. 
+
+## Model fitting
+
+```{r, fitting the models}
+#| echo: FALSE #Y'all don't need to see this
+
+#Fit a generalized linear model with no predictors and a link function
+Null <- glmmTMB(HeartDiseaseBin ~ 1,
+                data = data.clean,
+                family = binomial(link = "logit"))
+
+#Fit a generalized linear model with one predictor and a link function
+Model_1 <- glmmTMB(HeartDiseaseBin ~ BP,
+                   data = data.clean,
+                   family = binomial(link = "logit"))
+
+#Fit a generalized linear model with two predictors and a link function
+Model_2 <- glmmTMB(HeartDiseaseBin ~ BP + Cholesterol,
+                   data = data.clean,
+                   family = binomial(link = "logit"))
+
+#Fit a generalized linear model with three predictors and a link function
+Model_3 <- glmmTMB(HeartDiseaseBin ~ BP + Cholesterol + Age,
+                   data = data.clean,
+                   family = binomial(link = "logit"))
+
+#Fit a generalized linear model with four predictors and a link function
+Model_4 <- glmmTMB(HeartDiseaseBin ~ BP + Cholesterol + Age + Sex,
+                   data = data.clean,
+                   family = binomial(link = "logit"))
+
+# return the summaries and coeffiecients for each model
+summary(Null)
+summary(Model_1)
+summary(Model_2)
+summary(Model_3)
+summary(Model_4)
+
+```
+
+Blood pressure in Model 1 significantly predicted the presence of heart disease where each increase in measured blood pressure increased the log-odds of having heart disease. This model had both lower AIC and BIC than the Null model with no predictors, indicating a better fit. 
+
+In Model 2, the addition of Cholesterol raised AIC and BIC compared to Model 1, indicating that the increase in complexity was not justified by the fit. When cholesterol was held constant, blood pressure still significantly increased the log-odds of heart disease, though cholesterol itself was not significant with blood pressure held constant. 
+
+When age was added to Model 3, AIC lowered beyond even Model 1, while BIC was equal to this model. With age and blood pressure held constant, cholesterol was not significant, but this could have been predicted considering Model 2. Interestingly, with age and cholesterol held constant, blood pressure no longer shows a significant increase in the log-odds of heart disease. Age, however, shows a significant increase in log-odds when blood pressure and cholesterol was held constant, indicating this variable is mainly responsible for the improvement in fit. 
+
+Model 4 includes binary sex (male or female) in the model and shows a large reduction in both AIC and BIC values compared to model 3. All other variables held constant, blood pressure and cholesterol were not significant predictors in the model. Age still showed a significant increase in log-odds for having heart disease when blood pressure, cholesterol, and sex were held constant. Finally males had a large and significant increase in the log-odds of having developed heart disease compared to females, even with blood pressure, cholesterol, and age held constant. 
+
+## Model Comparisons
+
+```{r, comparison tests}
+#| echo: FALSE #Y'all don't need to see this
+
+#test for nested models
+anova <- anova(Null, Model_1, Model_2, Model_3, Model_4)
+
+#test for overall model performance
+glance_null <- broom.mixed::glance(Null)
+glance1 <- broom.mixed::glance(Model_1)
+glance2 <- broom.mixed::glance(Model_2)
+glance3 <- broom.mixed::glance(Model_3)
+glance4 <- broom.mixed::glance(Model_4)
+
+#combine the performance tests into one dataframe by rows 
+performance <- rbind(glance_null,
+                     glance1, 
+                     glance2, 
+                     glance3, 
+                     glance4)
+
+#create a list of the model names for the combined table
+models <- c(
+  "Null: Null",
+  "Model 1: BP",
+  "Model 2: + Cholesterol",
+  "Model 3: + Age",
+  "Model 4: + Sex")
+
+#combine the dataframes for the nested and model performance tests by columns
+comparison<- cbind(Model = models,
+                   performance, 
+                   anova) # for some reason anova returns AIC and BIC creating duplicated names at this point
+
+#duplicated columns breaking code at dplyr select in next chunk (requires unique)
+comparison <- comparison |>
+  janitor::clean_names() |>  #use janitor to create unique names for columns
+  select(model,              #select first instance of aic, bic, loglik, and deviance
+         log_lik,            #night as well just select needed variables for table below here
+         aic,                # two birds with one stone if you will 
+         bic,
+         deviance,
+         df_residual,
+         chi_df,
+         chisq,
+         pr_chisq)
+
+
+```
+
+```{r, comparison table}
+#| echo: FALSE #Y'all don't need to see this
+
+comparison |>
+  gt() |>
+  tab_header(
+    title = "Table 4: Model Comparisons by Overall Performance and incremental Improvements"
+  ) |>
+  cols_label(
+    model = "Model",
+    aic = "AIC",
+    bic = "BIC",
+    log_lik = "Log-likelihood",
+    deviance = "Deviance",
+    df_residual = "Residual.df",
+    chi_df = "Nested df",
+    chisq = "Nested F",
+    pr_chisq = "Nested p"
+  ) |>
+  fmt_number(
+    columns = c(
+      aic,
+      bic,
+      log_lik,
+      deviance,
+      chisq
+    ),
+    decimals = 2
+  ) |>
+  fmt(
+    columns = pr_chisq,
+    fns = function(x) {
+      ifelse(
+        is.na(x),
+        "—",
+        ifelse(x < .001, "< .001", sprintf("%.3f", x))
+      )
+    }) |>
+  sub_missing(
+    columns = c(chi_df, chisq),
+    missing_text = "—"
+  ) |>
+  tab_spanner(
+    label="Overall Performance",
+    columns = c(aic, bic, log_lik, deviance, df_residual)
+  )|>
+  tab_spanner(
+    label="Incremental Improvements",
+    columns = c(chi_df, chisq, pr_chisq)
+  )
+
+```
+
+Model 1 and the adding of blood pressure as a predictor significantly improved model fit compared to the Null model as evidenced by the likelihood ratio test (χ²(`r comparison[2,7]`) = `r round(comparison[2,8], 2)`, p = `r ifelse((comparison[2,9]) < 0.001, "< 0.001", round(comparison[2,9], 3))`) and lower AIC (Model 1 AIC = `r round(comparison[2,3], 2)` vs Null AIC = `r round(comparison[1,3], 2)`) and BIC values (Model 1 BIC = `r round(comparison[2,4], 2)` vs Null BIC = `r round(comparison[1,4], 2)`). 
+
+Model 2 with the addition of cholesterol was not a significant improvement over Model 1 (χ²(`r comparison[3,7]`) = `r round(comparison[3,8], 2)`, p = `r ifelse((comparison[3,9]) < 0.001, "< 0.001", round(comparison[3,9], 3))`), nor were the AIC (`r round(comparison[3,3], 2)`) and BIC (`r round(comparison[3,4], 2)`) values lower. 
+
+Model 3 further included age as a predictor and the likelihood ratio test showed a significant improvement over Model 2 (χ²(`r comparison[4,7]`) = `r round(comparison[4,8], 2)`, p = `r ifelse((comparison[4,9]) < 0.001, "< 0.001", round(comparison[4,9], 3))`). Moreover, AIC (`r round(comparison[4,3], 2)`) and BIC (`r round(comparison[4,4], 2)`) values were lower than Model 2 and AIC alone was lower than that of Model 1. 
+
+Finally, Model 4 included Sex as a binary variable and was a significantly better fit on the likelihood ratio test (χ²(`r comparison[5,7]`) = `r round(comparison[5,8], 2)`, p = `r ifelse((comparison[5,9]) < 0.001, "< 0.001", round(comparison[5,9], 3))`). AIC (`r round(comparison[5,3], 2)`) and BIC (`r round(comparison[5,4], 2)`) values were also meaningfully lower than those on Model 3, indicating that the addition of sex was enough of an improvement in fit to justify the most complex model. 
+
+## Model Selection
+
+```{r, select model}
+#| echo: FALSE #Y'all don't need to see this
+
+
+best.row <- comparison |>
+  filter(pr_chisq < .05) |>   # keeps rows where the likelihood ratio test is significant
+  slice_tail(n = 1)  # takes the last significant row
+
+#creating an object for inline code calling
+best.name <- best.row$model
+
+#matches the best name object to the actual name of the model
+best.model <- switch(
+  best.name,
+  "Null: Null" = Null,
+  "Model 1: BP" = Model_1,
+  "Model 2: + Cholesterol" = Model_2,
+  "Model 3: + Age" = Model_3,
+  "Model 4: + Sex" = Model_4
+  )
+
+```
+
+**Due to the lower values in AIC (`r round(comparison[5,3], 2)`) and BIC (`r round(comparison[5,4], 2)`) and a significant improvement on the likelihood ratio test (χ²(`r comparison[5,7]`) = `r round(comparison[5,8], 2)`, p = `r ifelse((comparison[5,9]) < 0.001, "< 0.001", round(comparison[5,9], 3))`) over the preceding model, the chosen model will be `r best.name`.**
+
+## Assumption Checks
+
+Figure 1: DHARMa Simulated Residuals in Q-Q and Residuals vs. Fitted Plots
+```{r, assumptions checks}
+#| echo: FALSE #Y'all don't need to see this
+
+#setting the seed makes sure that it is reproducible as another seed will produce another result
+set.seed(9041) 
+
+#checks how well the model fits the data with the DHARMa residuals simulation
+residual.sim <- simulateResiduals(Model_4, n = 500, plot = FALSE)
+
+# QQ and residuals vs predicted plots
+plot(residual.sim)
+
+#shows correlation between variables using the variance inflation factor
+check_collinearity(Model_4)
+
+```
+
+Figure 2: Variance Inflation Plot for Colinearity
+```{r, assumptions checks cont}
+#| echo: FALSE #Y'all don't need to see this
+
+#variance inflation factor plot
+plot(check_collinearity(Model_4))
+
+```
+
+Figure 3: Influential Outliers Test Using Cook's Distance 
+```{r, assumptions checks cont2}
+#| echo: FALSE #Y'all don't need to see this
+
+#uses cooks distance to test for influential outliers
+
+testOutliers(residual.sim)
+
+#calculates events per coefficient and saves to objects for easy inline code
+event <- sum(data.clean$HeartDiseaseBin == 1)  #how many individuals had heart disease
+nonevent <- sum(data.clean$HeartDiseaseBin == 0)   #how many individuals did not have heart disease
+coef <- length(fixef(Model_4)$cond) #finds the number of coefficients
+
+EVP <- event/coef
+
+```
+
+Assumptions of linearity, homescedasticity, colinearity of predictors, influential outliers, and events per predictor were assessed for `r best.name`. First, assumptions linearity and homescedasticity of residuals were upheld (Figure 1). In the Q-Q plot in Figure 1, the residuals showed an approximately linear relationship between observed and expected values while the dispersion test was non-significant. In the Residuals vs Predicted plot (Figure 1), the DHARMa residuals dispersed evenly across model predictons and the black lines approximately followed the dotted guide lines, with minor deviations. Therefore, there were no obvious issues. Variance inflation factor scores were low for all predictors (1.08-1.17), indicating that the assumption of colinearity was not violated. This can be seen in Figure 2. The DHARMa bootstrap outlier test detected no influential outliers in the residuals, or any outliers at all for that matter. The frequency of residual distances can be seen in Figure 3. Finally, there are `r event` individuals with heart disease and `r nonevent` individuals without heart disease, with `r coef` coefficients in `r best.name`. Since individuals with heart disease is the group with the least instances, it was used in the calculation. Events per predictor is `r EVP`, which is sufficient to minimize bias and overfitting in the model.  
+
+Since no assumptions were obviously violated, `r best.name` will be retained for interpretation.
+
+## Final Model Results
+
+```{r, extracting the results and creating a table}
+#| echo: FALSE #Y'all don't need to see this
+
+results <- broom.mixed::tidy(best.model,  #converts to dataframe
+                             effects = "fixed",  #because models are not fitted with a random intercept
+                             component = "cond",   #because this is a conditional model
+                             conf.int = TRUE,   #we want to calculate confidence intervals
+                             conf.level = 0.95)  #confidence intervals should be set at 95%
+
+#make a table
+results |>
+  select(
+    term,
+    estimate,
+    std.error,
+    conf.low,
+    conf.high,
+    p.value
+  ) |>
+  gt() |>
+  tab_header(
+    title = "Table 5: Coefficients for Model 4",
+  ) |>
+  cols_label(
+    term = "Predictor",
+    estimate = "Estimate",
+    std.error = "SE",
+    conf.low = "Lower",
+    conf.high = "Upper",
+    p.value = "p"
+  ) |>
+  fmt_number(
+    columns = c(
+      estimate,
+      std.error,
+      conf.low,
+      conf.high
+    ), decimals = 2
+  ) |>
+  fmt(
+    columns = p.value,
+    fns = function(x) {
+      ifelse(
+        x < .001,
+        "< .001",
+        sprintf("%.3f", x)
+      )}) |>
+  tab_spanner(
+    label="95% CI",
+    columns = c(conf.low, conf.high)
+  )
+
+```
+
+Model 4 was the best model with performance of AIC = `r round(comparison[5,3], 2)` and BIC = `r round(comparison[5,4], 2)` and is fitted with four predictors for the presence of heart disease: blood pressure, cholesterol, age, and sex (male or female). 
+
+Blood pressure did not show a significant change in the log-odds of heart disease when cholesterol, age, and sex were held constant ( *B* = `r round(results[2,4], 2)`, *SE* = `r round(results[2,5], 2)`, *95% CI* = [`r round(results[2,8], 2)`, `r round(results[2,9], 2)`], *p* = `r ifelse((results[2,7]) < 0.001, "< 0.001", round(results[2,7], 3))`)
+
+Cholesterol also did not show a significant change in the log-odds of heart disease when blood pressure, age, and sex were held constant ( *B* = `r round(results[3,4], 2)`, *SE* = `r round(results[3,5], 2)`, *95% CI* = [`r round(results[3,8], 2)`, `r round(results[3,9], 2)`], *p* = `r ifelse((results[3,7]) < 0.001, "< 0.001", round(results[3,7], 3))`)
+
+Age showed a significant increase in the log-odds of heart disease when blood pressure, cholesterol, and sex were held constant ( *B* = `r round(results[4,4], 2)`, *SE* = `r round(results[4,5], 2)`, *95% CI* = [`r round(results[4,8], 2)`, `r round(results[4,9], 2)`], *p* = `r ifelse((results[4,7]) < 0.001, "< 0.001", round(results[4,7], 3))`). That is, for every additional year of age, the log-odds of being diagnosed with heart disease increased by `r round(results[4,4], 2)`. 
+
+Finally, when blood pressure, cholesterol, and age were held constant, there was a significant difference in the log-odds of heart disease between females and males ( *B* = `r round(results[5,4], 2)`, *SE* = `r round(results[5,5], 2)`, *95% CI* = [`r round(results[5,8], 2)`, `r round(results[5,9], 2)`], *p* = `r ifelse((results[5,7]) < 0.001, "< 0.001", round(results[5,7], 3))`). That is, compared to females, there is a `r round(results[5,4], 2)` log odds increase of developing heart disease in males. 
+
+## Converting the Coefficients to Log-Odds and Odds Ratios
+
+```{r converting coefficients to Log-Odds and Odds Ratios}
+#| echo: FALSE #Y'all don't need to see this
+
+#transform to log-odds
+LO <- fixef(Model_4)  #extracts the fixed effects from the model
+LO
+
+#transform to odds ratios
+OR <- exp(LO$cond)
+OR
+
+#transform confidence intervals to odds ratio scale
+OR_CI <- exp(confint(Model_4, parm = "beta_")) 
+OR_CI <- as.data.frame(OR_CI) 
+
+#make a list of variables for a variable column
+Variables <- c("Intercept", "BP", "Cholesterol", "Age", "Sex:Male") 
+
+#combine the variable column with the odds ratio columns
+OR_CI <- cbind(Variables, OR_CI) |>
+  #change row names because the "%" in CI column names is throwing an error in the rename function
+  janitor::clean_names() 
+  
+#okay NOW I can change the cursed CI names
+OR_CI <- OR_CI |>
+  rename(Variables = variables,   # i can't tell you why I capitalized solely for the arguments
+         Low = x2_5_percent, 
+         High = x97_5_percent,    
+         Estimate = estimate) |>   # and again... vibes, i guess
+  slice_tail(n = 4)  #remove the intercept row because I only want predictors in the plot
+
+```
+
+```{r create a figure using odds ratios}
+#| echo: FALSE #Y'all don't need to see this
+
+## Coefficient plot of Odds ratios
+ggplot(OR_CI, aes(x = Estimate, y = Variables)) +
+geom_vline(xintercept = 1, linetype = "dashed", colour = "black") +  # OR = 1 means no effect
+geom_pointrange(aes(xmin = Low, xmax = High)) +
+labs(title = "Figure 4: Odds Ratios for Risk Factors of Heart Disease",
+     x = "Odds ratio (Risk of Heart Disease)", 
+     y = "Risk Factors") +
+theme_classic() 
+
+```
+
+As stated previously, when all other variables were held constant, neither blood pressure (*OR* = `r round(OR_CI[1,4], 2)`, *95% CI* [`r round(OR_CI[1,2], 2)`, `r round(OR_CI[1,3], 2)`]) nor cholesterol (*OR* = `r round(OR_CI[2,4], 2)`, *95% CI* [`r round(OR_CI[2,2], 2)`, `r round(OR_CI[2,3], 2)`]) were significant predictors of heart disease. Holding blood pressure, cholesterol, and sex constant, the odds of being diagnosed with heart disease multiplied by `r round(OR_CI[3,4], 2)` (*95% CI* [`r round(OR_CI[3,2], 2)`, `r round(OR_CI[3,3], 2)`]) times for each additional year of age. Males also showed a `r round(OR_CI[4,4], 2)` (*95% CI* [`r round(OR_CI[4,2], 2)`, `r round(OR_CI[4,3], 2)`]) times increase in the odds of developing heart disease compared to females. Odds ratios and their confidence intervals compared to the reference of 1.0 odds is shown in Figure 4. 
+
+# Discussion
+
+This analysis aimed to assess the risk of being diagnosed with heart disease based on blood pressure, cholesterol, age, and sex. It was hypothesized that increased blood pressure, higher cholesterol levels, older age, and females compared to males were associated with increased risk of heart disease, even when holding other variables constant. The hypothesis was partially confirmed. 
+
+After controlling for all other variables, there was no significant change in odds associated with increased risk of heart disease for blood pressure or cholesterol. Age was associated with an `r round(OR_CI[3,4], 2)` increase in the odds of being diagnosed with heart disease log-odds risk and, all other variables held constant, and males had  a `r round(OR_CI[4,4], 2)` times increase in the odds of developing heart disease compared to females. While a older age was expected to be associated with an increased risk of heart disease, finding evidence for no association with blood pressure and cholesterol after controlling for other variables is surprising. As is finding the opposite expected effect where males carry the higher risk for heart disease. 
+
+Blood pressure is evidenced as being among the most important risk factors for heart disease (Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators, 2025; Li, et al., 2026). Despite this, there was no association with heart disease with cholesterol, age, and sex held constant. This could be due to a few reasons. First, risk factors of blood pressure often use systolic blood pressure specifically (Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators, 2025; Gosmanova et al., 2016; Li, et al., 2026), however the variable included in the dataset used in this analysis did not specify systolic or diastolic (Caceres Rossi, 2025; Janosi et al., 1989). It is possible, then, that this analysis uses a different metric. It has also been suggested that variability between blood pressure measurements may be a better metric than static blood pressure (Gosmanova et al., 2016), which was used here. 
+
+Serum concentration of cholesterol was also not significantly associated with a change in log-odds risk of heart disease when controlling for other variables. The Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators (2025) study states specifically low-density lipoprotein cholesterol as a risk factor. This dataset used in this analysis used serum cholesterol concentration overall and did not distinguish between types (Caceres Rossi, 2025; Janosi et al., 1989) and thus it is possible that the concentration is a combined cholesterol measure and not solely the risky type. 
+
+ Finally, we were not able to distinguish between different types of heart disease using this dataset. Two significant subtypes of heart disease exist: ischemic and hypertensive and both differ in their risk factors and presentation (Li et al., 2026). It is reported that hypertensive heart disease and ischemic heart disease are differentially related to age and sex (Li, et al., 2026). Specifically, hypertensive subtypes of heart disease are more prominent in women and ischemic in males (Li, et al., 2026). If the sample was more biased towards an ischemic subtype, this could potentially account for the sex differences seen here. Unfortunately, this cannot be assessed here. 
+ 
+## Conclusion
+
+To conclude, this analysis was not able to establish the association of blood pressure and cholesterol with risk of heart disease. However, we were able to confirm that the odds of being diagnosed with heart disease increased with age. This study also presents an interesting finding that is the increased odds in the risk of heart disease in males compared to females. 
+
+# References
+
+Bolker, B., & Robinson, D. (2026). *broom.mixed: Tidying methods for mixed models (Version 0.2.9.7)* [R package]. <https://doi.org/10.32614/CRAN.package.broom.mixed>
+
+Brooks, M., Kristensen, K., van Benthem, K., Magnusson, A., Berg, C., Nielsen, A., Skaug, H., Maechler, M., & Bolker, B. (2017). glmmTMB balances speed and flexibility among packages for zero-inflated generalized linear mixed modeling. *The R Journal, 9*(2), 378-400. <https://doi.org/10.32614/RJ-2017-066>
+
+Caceres Rossi, R. (2025). *CardioDataSets: A comprehensive collection of cardiovascular and heart disease datasets (Version 0.1.0)* [R package]. <https://github.com/lightbluetitan/cardiodatasets>
+  
+Csárdi, G., Hester, J., Wickham, H., Chang, W., Morgan, M., & Tenenbaum, D. (2024). *remotes: R package installation from remote repositories,  including 'GitHub'(Version 2.5.0) [R package]*.      <https://doi.org/10.32614/CRAN.package.remotes>
+
+Global Burden of Cardiovascular Diseases and Risks 2023 Collaborators. (2025). Global, regional, and national burden of cardiovascular diseases and risk factors in 204 countries and territories, 1990-2023. *Journal of the American College of Cardiology, 86*(22), 2167–2243. <https://doi.org/10.1016/j.jacc.2025.08.015>
+
+Gosmanova, E. O., Mikkelsen, M. K., Molnar, M. Z., Lu, J. L., Yessayan, L. T., Kalantar-Zadeh, K., & Kovesdy, C. P. (2016). Association of systolic blood pressure variability with mortality, coronary heart disease, stroke, and renal disease. *Journal of the American College of Cardiology, 68*(13), 1375–1386. <https://doi.org/10.1016/j.jacc.2016.06.054>
+
+Government of Canada. (2026a, February 12). *High blood pressure.* <https://www.canada.ca/en/public-health/services/diseases/heart-health/high-blood-pressure.html>
+
+Government of Canada. (2026b, September 18). *High cholesterol.* <https://www.canada.ca/en/public-health/services/diseases/heart-health/high-cholesterol.html>
+
+Hartig, F. (2026). *DHARMa: Residual diagnostics for hierarchical (multi-level / mixed) regression models (Version 0.5.1)* [R package]. <https://doi.org/10.32614/CRAN.package.DHARMa>
+  
+Iannone, R., Cheng, J., Schloerke, B., Haughton, S., Hughes, E., Lauer, A., François, R., Seo, J., Brevoort, K., & Roy, O. (2026). *gt: Easily create presentation-ready display tables (Version 1.4.0)* [R package]. <https://doi.org/10.32614/CRAN.package.gt>
+
+Janosi, A., Steinbrunn, W., Pfisterer, M., & Detrano, R. (1989). *Heart disease [Dataset]*. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>
+
+Li, S., Liu, Y., & Liu, C. (2025). Systematic analysis of global ischemic heart disease and hypertensive heart disease burden, 1990–2021: projections to 2050. *BMC Public Health, 26*(1), Article 122. <https://doi.org/10.1186/s12889-025-25362-9>
+
+Lüdecke, D., Ben-Shachar, M.S., Patil, I., Waggoner, P., & Makowski, D. (2021). performance: An R package for sssessment, comparison and testing of statistical models. *Journal of Open Source Software, 6*(60), 3139. <https://doi.org/10.21105/joss.03139>
+  
+McGillycuddy, M., Warton, D.I., Popovic, G., & Bolker, B.M. (2025). Parsimoniously fitting large multivariate random effects in glmmTMB. *Journal of Statistical Software, 112*(1), 1-19. <https://doi.org/10.18637/jss.v112.i01>
+
+Wickham, H. (2016) *ggplot2: Elegant graphics for data analysis*. Springer-Verlag New York.
+
+Wickham, H., Vaughan, D., & Girlich, M. (2025). *tidyr: Tidy messy data (Version 1.3.2)* [R package].  <https://doi.org/10.32614/CRAN.package.tidyr>
+  
+Wickham, H., François, R., Henry, L., Müller, K., & Vaughan, D. (2026). *dplyr: A grammar of data manipulation (Version 1.2.1)* [R package]. <https://doi.org/10.32614/CRAN.package.dplyr>
+
